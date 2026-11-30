@@ -94,25 +94,19 @@ export async function commitAndPushTestResults(
 /**
  * Commit changes and capture all metadata (used by Revature API flow)
  * Does NOT push - caller should push after successful API call
- * Returns null if there are no changes to commit
+ * Always creates a commit, even with no file changes, so every test run is reported:
+ * a passing re-run after a failing one has nothing new to commit
  */
 export async function commitAndCaptureMetadata(
     workspaceRoot: string,
     commitMessage: string
-): Promise<CommitMetadata | null> {
+): Promise<CommitMetadata> {
     try {
         // Stage all changes
         await execAsync('git add .', { cwd: workspaceRoot });
-        
-        // Check if there are changes to commit
-        const statusResult = await execAsync('git status --porcelain', { cwd: workspaceRoot });
-        if (!statusResult.stdout.trim()) {
-            console.log('[Git] No changes to commit');
-            return null;
-        }
-        
+
         // Commit with message
-        await execAsync(`git commit -m "${commitMessage}"`, { cwd: workspaceRoot });
+        await execAsync(`git commit --allow-empty -m "${commitMessage}"`, { cwd: workspaceRoot });
         console.log(`[Git] Committed: ${commitMessage}`);
         
         // Capture commit metadata
