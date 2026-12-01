@@ -124,23 +124,32 @@ export class JavaTestAdapter implements TestAdapter {
             throw new Error('No pom.xml found. This doesn\'t appear to be a Maven project.');
         }
 
+        this.resetRunState(directory);
+
         let stdout = '';
         let stderr = '';
-        
+
         try {
-            // Run Maven tests
+            // Run Maven tests. Kill Maven just before the 10 minute run timeout so a
+            // hung run cannot keep holding target/ or the H2 database lock.
             const command = 'mvn test';
             const result = await execAsync(command, {
                 cwd: directory,
-                maxBuffer: 10 * 1024 * 1024 // 10MB buffer
+                maxBuffer: 10 * 1024 * 1024, // 10MB buffer
+                timeout: 570000,
+                killSignal: 'SIGKILL'
             });
             stdout = result.stdout;
             stderr = result.stderr;
         } catch (error: any) {
+            if (error.killed) {
+                throw new Error('Maven test run timed out and was stopped');
+            }
+
             // Command failed (non-zero exit code) - this is NORMAL when tests fail
             stdout = error.stdout || '';
             stderr = error.stderr || '';
-            
+
             if (!stdout && !stderr) {
                 console.error('[Java Adapter] Maven command failed with no output:');
                 console.error('Error:', error.message);
@@ -164,6 +173,30 @@ export class JavaTestAdapter implements TestAdapter {
         result.command = 'mvn test';
         
         return result;
+    }
+
+    /**
+     * Remove state left by earlier runs before starting Maven:
+     * - Surefire reports, so a build that fails to compile cannot report the previous run's results.
+     * - The H2 database files that SQL labs keep in ./h2 (jdbc:h2:./h2/db). A leftover table or a
+     *   lock held by an earlier JVM makes ConnectionUtil return null and fails every test.
+     */
+    private resetRunState(directory: string): void {
+        fs.rmSync(path.join(directory, 'target', 'surefire-reports'), { recursive: true, force: true });
+
+        const h2Dir = path.join(directory, 'h2');
+        if (!fs.existsSync(h2Dir)) {
+            return;
+        }
+        for (const entry of fs.readdirSync(h2Dir)) {
+            if (entry.endsWith('.db')) {
+                try {
+                    fs.unlinkSync(path.join(h2Dir, entry));
+                } catch (error) {
+                    console.warn(`[Java Adapter] Could not remove H2 file ${entry}:`, error);
+                }
+            }
+        }
     }
 
     private async parseSurefireReports(directory: string, stdout: string, stderr: string): Promise<TestResult> {

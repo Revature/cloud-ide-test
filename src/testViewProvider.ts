@@ -94,7 +94,13 @@ export class TestViewProvider implements vscode.WebviewViewProvider {
      * Wait for the webview to be ready and have processed the testsDiscovered message
      */
     private webviewReady: boolean = false;
-    
+
+    /**
+     * Set while a test run is in progress. Overlapping runs share target/ and the
+     * lab's H2 database, so the second run would fail or report the wrong results.
+     */
+    private isRunningTests: boolean = false;
+
     private async waitForWebviewReady(): Promise<void> {
         if (this.webviewReady) {
             return;
@@ -372,12 +378,29 @@ export class TestViewProvider implements vscode.WebviewViewProvider {
             return;
         }
 
+        if (this.isRunningTests) {
+            vscode.window.showInformationMessage('Tests are already running.');
+            return;
+        }
+
+        this.isRunningTests = true;
+        try {
+            await this.executeTestRun(this._view, testDirectory);
+        } finally {
+            this.isRunningTests = false;
+        }
+    }
+
+    private async executeTestRun(view: vscode.WebviewView, testDirectory: string) {
         // Wait for webview to be ready and have test states populated
         // This is especially important when invoked externally
         await this.waitForWebviewReady();
 
+        // Tests read the student's files from disk, so unsaved edits would be ignored
+        await vscode.workspace.saveAll(false);
+
         // Update UI to show loading state
-        this._view.webview.postMessage({
+        view.webview.postMessage({
             type: 'testRunning',
             workspaceType: this.workspaceType
         });
@@ -511,7 +534,7 @@ export class TestViewProvider implements vscode.WebviewViewProvider {
             });
 
             // Send results back to the webview
-            this._view.webview.postMessage({
+            view.webview.postMessage({
                 type: 'testResults',
                 results: results,
                 workspaceType: this.workspaceType,
@@ -526,7 +549,7 @@ export class TestViewProvider implements vscode.WebviewViewProvider {
             telemetry.sendOperationEnd(operationId, 'test.execution', duration);
 
             vscode.window.showErrorMessage(`Test execution failed: ${error}`);
-            this._view.webview.postMessage({
+            view.webview.postMessage({
                 type: 'testError',
                 error: error instanceof Error ? error.message : String(error)
             });

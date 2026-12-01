@@ -101,11 +101,6 @@ export class RevatureApiClient implements LMSApiClient {
             console.log('[RevatureApiClient] Committing changes...');
             const commitMessage = `Test run: ${testData.passedTests}/${testData.totalTests} passed, ${testData.failedTests} failed, ${testData.skippedTests} skipped - ${new Date().toISOString()}`;
             const commitMetadata = await commitAndCaptureMetadata(workspaceLocation, commitMessage);
-            
-            if (!commitMetadata) {
-                console.log('[RevatureApiClient] No changes to commit, skipping API calls');
-                return;
-            }
             console.log('[RevatureApiClient] Commit successful:', commitMetadata.commitSha);
             
             // Step 2: Send test-case endpoint with test results
